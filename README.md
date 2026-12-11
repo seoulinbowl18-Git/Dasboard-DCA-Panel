@@ -9,3 +9,15 @@ Dashboard satu halaman (HTML statis, tanpa build) untuk:
 Di Vercel, jurnal tersimpan di `localStorage` browser yang dipakai.
 
 Alat hitung, bukan saran investasi.
+
+## Database jurnal (MongoDB Atlas)
+
+Jurnal disimpan lewat fungsi Vercel `api/journal.js` ke MongoDB. Atur dua environment variable di Vercel (Settings → Environment Variables), lalu redeploy:
+
+| Nama | Isi |
+|---|---|
+| `MONGODB_URI` | Connection string Atlas, mis. `mongodb+srv://USER:PASSWORD@clusterhoppimpa.xb39btr.mongodb.net/?retryWrites=true&w=majority` |
+| `JOURNAL_KEY` | Kunci jurnal buatan sendiri (min. 8 karakter). Masukkan kunci yang sama di halaman Jurnal. |
+| `MONGODB_DB` | Opsional, nama database (bawaan `dca_panel`). |
+
+Tanpa variabel itu, jurnal otomatis tersimpan di browser saja.

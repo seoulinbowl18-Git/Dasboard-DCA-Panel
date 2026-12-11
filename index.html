@@ -228,6 +228,7 @@ td.st{text-align:left;white-space:nowrap}td.st::before{content:"";display:inline
 .tag{display:inline-block;padding:2px 9px;border-radius:999px;background:var(--line);font-size:12px;font-weight:600;white-space:nowrap}
 .mk{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;vertical-align:1px}
 .why{min-width:180px;max-width:260px;white-space:normal;text-align:left!important;color:var(--mut);font-size:13px}
+.jconn{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}.jkey{display:flex;gap:6px}.jkey input{width:180px;min-height:40px;font-size:15px}.jconn .ghost{min-height:40px}
 .jempty{padding:26px 22px;color:var(--mut)}
 .sld{margin:14px 0 4px;padding:12px 16px;border-radius:16px;background:var(--glass2);box-shadow:inset 0 0 0 1px var(--line)}
 .sr{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:2px 12px;align-items:center;padding:6px 0}.sr label{grid-column:1/-1;margin:0;color:var(--ink)}.sr .si{grid-column:1/-1}
@@ -373,7 +374,9 @@ td.st{text-align:left;white-space:nowrap}td.st::before{content:"";display:inline
   </div>
 </section>
 <section class="card" id="jurnal" data-view="jurnal" hidden>
-  <div class="hd"><h2>Jurnal trading saya</h2><span id="jStore" style="font-size:12px;color:var(--mut)">Memuat…</span></div>
+  <div class="hd"><h2>Jurnal trading saya</h2><div class="jconn"><span id="jStore" style="font-size:12px;color:var(--mut)">Memuat…</span>
+    <form id="jKeyF" class="jkey" hidden onsubmit="return false"><input id="jKey" type="password" placeholder="Kunci jurnal" autocomplete="current-password" aria-label="Kunci jurnal"><button type="button" id="jKeyBtn" class="ghost">Hubungkan</button></form>
+    <button type="button" id="jUp" class="ghost" hidden>Unggah trade lokal</button></div></div>
   <div class="mtabs" role="group" aria-label="Pasar" id="jTabs"></div>
   <div class="jk">
     <div><span>Total trade</span><b class="num" id="jsN">0</b></div>
@@ -828,7 +831,7 @@ const local={async init(){try{trades=JSON.parse(localStorage.getItem('jurnalTrad
 function useLocal(note){store=local;$('jStore').textContent=note;local.init()}
 async function initDb(){
   const C=window.claude;
-  if(!C||typeof C.use!=='function')return useLocal('Tersimpan di browser ini saja');
+  if(!C||typeof C.use!=='function')return initRemote();
   let db=null,uid=null;
   try{db=await C.use('db');const us=await C.use('user');uid=us?await us.id():null}catch(e){}
   if(!db||!uid)return useLocal('Tersimpan di browser ini saja (masuk ke akun untuk menyimpan permanen)');
@@ -927,6 +930,44 @@ $('jSide').addEventListener('change',applyPct);
 $('jMkt').addEventListener('change',()=>{const m=$('jMkt').value;setRange(m);if(!editId){setPct('sl',DEF[m][0]);setPct('tp',DEF[m][0]*2)}applyPct()});
 const _fill=fillForm;
 fillForm=function(t){_fill(t);const m=$('jMkt').value;setRange(m);if(t)syncFromPrices();else{setPct('sl',DEF[m][0]);setPct('tp',DEF[m][0]*2);sliderInfo()}};
+
+// Mode Vercel: jurnal di MongoDB lewat /api/journal, dikunci dengan kunci jurnal
+const getKey=()=>{try{return localStorage.getItem('jurnalKey')||''}catch(e){return ''}};
+async function api(method,payload){
+  const r=await fetch('/api/journal',{method,headers:{'content-type':'application/json','x-journal-key':getKey()},body:payload?JSON.stringify(payload):undefined});
+  if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}
+  return r.json();
+}
+function localTrades(){try{return JSON.parse(localStorage.getItem('jurnalTrades')||'[]')}catch(e){return []}}
+async function initRemote(){
+  $('jKeyF').hidden=true;$('jUp').hidden=true;
+  let d;
+  try{d=await api('GET')}
+  catch(e){
+    if(e.status===401){useLocal(getKey()?'Kunci salah — jurnal sementara di browser ini':'Masukkan kunci untuk memakai database');$('jKeyF').hidden=false}
+    else useLocal(e.status===503?'Tersimpan di browser ini saja (database belum diatur)':'Database tidak terjangkau — jurnal sementara di browser ini');
+    return;
+  }
+  store={
+    async save(t){await api('POST',{action:'save',trade:t});const i=trades.findIndex(x=>x.id===t.id);if(i>=0)trades[i]=t;else trades.push(t);render()},
+    async remove(id){await api('POST',{action:'delete',id});trades=trades.filter(x=>x.id!==id);render()},
+    async setCap(v){await api('POST',{action:'cap',cap:v})}
+  };
+  trades=Array.isArray(d.trades)?d.trades:[];
+  if(d.cap>0){cap=d.cap;$('jCap').value=cap}
+  $('jStore').textContent='Tersimpan di MongoDB · sinkron di semua perangkat';
+  const loc=localTrades().filter(t=>!trades.some(x=>x.id===t.id));
+  if(loc.length){$('jUp').hidden=false;$('jUp').textContent=`Unggah ${loc.length} trade lokal`}
+  live();render();
+}
+$('jKeyBtn').addEventListener('click',()=>{const k=$('jKey').value.trim();if(k.length<8)return msg('Kunci minimal 8 karakter.',true);try{localStorage.setItem('jurnalKey',k)}catch(e){}$('jKey').value='';initRemote()});
+$('jKey').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('jKeyBtn').click()}});
+$('jUp').addEventListener('click',async()=>{
+  const loc=localTrades().filter(t=>!trades.some(x=>x.id===t.id));if(!loc.length){$('jUp').hidden=true;return}
+  $('jUp').disabled=true;
+  try{const r=await api('POST',{action:'bulk',trades:loc});msg(`${r.saved} trade lokal diunggah ke database.`);await initRemote()}
+  catch(e){msg('Gagal mengunggah, coba lagi.',true)}finally{$('jUp').disabled=false}
+});
 
 fillForm(null);
 initDb();

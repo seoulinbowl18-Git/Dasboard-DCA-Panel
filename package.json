@@ -1,0 +1,9 @@
+{
+  "name": "dasboard-dca-panel",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "mongodb": "^6.10.0"
+  }
+}
